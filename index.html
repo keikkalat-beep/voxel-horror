@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#050608">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Voxel Horror Mobile</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050608;font-family:Arial,sans-serif;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff;text-shadow:0 2px 4px #000}
+#cross{position:absolute;left:50%;top:50%;width:10px;height:10px;transform:translate(-50%,-50%);border:1px solid #fff;border-radius:50%;opacity:.8}
+#stats{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;background:#0008;padding:9px 11px;border-radius:8px;font-size:14px}
+#lampBtn{position:absolute;right:18px;bottom:24px;width:64px;height:64px;border-radius:50%;border:2px solid #ddd;background:#111c;color:#fff;font-size:26px;pointer-events:auto}
+#joystick{position:absolute;left:22px;bottom:24px;width:125px;height:125px;border:2px solid #ffffff55;border-radius:50%;background:#ffffff12;pointer-events:auto}
+#stick{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:#ffffff55;border:1px solid #fff8}
+#lookHint{position:absolute;right:92px;bottom:42px;color:#aaa;font-size:11px}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#20222a99,#000f);z-index:20;color:#fff;text-align:center}
+#box{max-width:480px;padding:28px}
+h1{letter-spacing:4px;margin:0 0 12px;font-size:34px}
+button.start{padding:13px 25px;background:#151515;border:1px solid #aaa;border-radius:7px;color:#fff;font-size:17px}
+#flash{position:fixed;inset:0;background:#b000003d;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="menu"><div id="box"><h1>VOXEL HORROR</h1>
+<p>Kerää 3 kristallia ja pakene portaalin kautta.</p>
+<p>Vasen ympyrä = liiku<br>Vedä oikealla = katso<br>🔦 = taskulamppu</p>
+<button class="start" id="start">ALOITA</button></div></div>
+<div id="flash"></div>
+<div id="hud">
+<div id="cross"></div>
+<div id="stats">💎 <span id="count">0</span>/3<br>🔦 <span id="lampText">ON</span></div>
+<div id="joystick"><div id="stick"></div></div>
+<button id="lampBtn">🔦</button>
+<div id="lookHint">VEDÄ TÄÄLLÄ KÄÄNTÄÄKSESI</div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.185.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from "three";
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x050608);
+scene.fog=new THREE.FogExp2(0x080a0e,.035);
+
+const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,100);
+camera.position.set(0,2.1,8);
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0x667080,0x050505,.25));
+const moon=new THREE.DirectionalLight(0x8899bb,.22);
+moon.position.set(-8,15,5); moon.castShadow=true; scene.add(moon);
+
+const cube=new THREE.BoxGeometry(1,1,1);
+const grass=new THREE.MeshStandardMaterial({color:0x263723,roughness:1});
+const dirt=new THREE.MeshStandardMaterial({color:0x392a22,roughness:1});
+const stone=new THREE.MeshStandardMaterial({color:0x45484b,roughness:1});
+const wood=new THREE.MeshStandardMaterial({color:0x4a3023,roughness:1});
+const glow=new THREE.MeshStandardMaterial({color:0x00caaa,emissive:0x006655,emissiveIntensity:4});
+const dark=new THREE.MeshStandardMaterial({color:0x100708,roughness:1});
+function block(x,y,z,mat){
+  const m=new THREE.Mesh(cube,mat);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m;
+}
+
+const S=24;
+for(let x=-S/2;x<S/2;x++)for(let z=-S/2;z<S/2;z++){
+  const h=Math.max(0,Math.floor(1+Math.sin(x*.7)*.35+Math.cos(z*.55)*.35));
+  block(x,h-1,z,dirt);block(x,h,z,grass);
+}
+for(let i=0;i<20;i++){
+  const x=Math.floor(Math.random()*20)-10,z=Math.floor(Math.random()*20)-10,h=1+Math.floor(Math.random()*4);
+  for(let y=1;y<=h;y++)block(x,y,z,Math.random()<.65?stone:wood);
+}
+
+// Portal
+const portal=new THREE.Group();
+for(let i=0;i<9;i++){
+  const a=i/8*Math.PI;
+  const p=block(8+Math.cos(a)*1.7,2.1+Math.sin(a)*2,-7,glow);
+  portal.add(p);
+}
+scene.add(portal);
+const portalLight=new THREE.PointLight(0x00ffbb,5,12);
+portalLight.position.set(8,2.2,-7);scene.add(portalLight);
+
+// Crystals
+let collected=0; const crystals=[];
+for(const [x,z] of [[-6,-6],[6,2],[-4,7]]){
+  const m=new THREE.Mesh(new THREE.OctahedronGeometry(.42),glow);
+  m.position.set(x,1.8,z);m.castShadow=true;scene.add(m);crystals.push(m);
+}
+
+// Monster
+const monster=new THREE.Group();
+const body=new THREE.Mesh(new THREE.BoxGeometry(1.2,2.5,.9),dark);body.position.y=1.25;body.castShadow=true;monster.add(body);
+const eyeMat=new THREE.MeshStandardMaterial({color:0xff2222,emissive:0x660000,emissiveIntensity:4});
+for(const x of [-.24,.24]){
+  const e=new THREE.Mesh(new THREE.BoxGeometry(.16,.16,.08),eyeMat);
+  e.position.set(x,1.65,-.47);monster.add(e);
+}
+monster.position.set(-8,.1,-8);scene.add(monster);
+
+// Flashlight
+let lamp=true,started=false,dead=false,yaw=0,pitch=0;
+const light=new THREE.SpotLight(0xddeeff,7,28,Math.PI/8,.55,1.5);
+light.castShadow=true;scene.add(light);scene.add(light.target);
+
+function updateLight(){
+  light.position.copy(camera.position);
+  light.target.position.set(
+    camera.position.x-Math.sin(yaw)*Math.cos(pitch)*8,
+    camera.position.y+Math.sin(pitch)*8,
+    camera.position.z-Math.cos(yaw)*Math.cos(pitch)*8
+  );
+  light.intensity=lamp?7:0;
+}
+
+document.getElementById("lampBtn").addEventListener("touchstart",e=>{
+  e.preventDefault();lamp=!lamp;document.getElementById("lampText").textContent=lamp?"ON":"OFF";
+},{passive:false});
+
+const joy={active:false,id:null,x:0,y:0};
+const joystick=document.getElementById("joystick"),stick=document.getElementById("stick");
+joystick.addEventListener("touchstart",e=>{
+  e.preventDefault();const t=e.changedTouches[0];joy.active=true;joy.id=t.identifier;moveJoy(t);
+},{passive:false});
+joystick.addEventListener("touchmove",e=>{
+  e.preventDefault();for(const t of e.changedTouches)if(t.identifier===joy.id)moveJoy(t);
+},{passive:false});
+joystick.addEventListener("touchend",e=>{
+  for(const t of e.changedTouches)if(t.identifier===joy.id){joy.active=false;joy.x=joy.y=0;stick.style.transform="translate(0,0)";}
+});
+function moveJoy(t){
+  const r=joystick.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+  let x=(t.clientX-cx)/45,y=(t.clientY-cy)/45;const len=Math.hypot(x,y);
+  if(len>1){x/=len;y/=len}joy.x=x;joy.y=y;
+  stick.style.transform=`translate(${x*37}px,${y*37}px)`;
+}
+
+// Right side look control
+let look={active:false,id:null,x:0,y:0,lastX:0,lastY:0};
+addEventListener("touchstart",e=>{
+  if(!started)return;
+  for(const t of e.changedTouches){
+    if(t.clientX>innerWidth*.38 && t.target!==document.getElementById("lampBtn")){
+      look.active=true;look.id=t.identifier;look.lastX=t.clientX;look.lastY=t.clientY;
+    }
+  }
+},{passive:false});
+addEventListener("touchmove",e=>{
+  if(!look.active)return;
+  for(const t of e.changedTouches)if(t.identifier===look.id){
+    yaw-=(t.clientX-look.lastX)*.006;
+    pitch-=(t.clientY-look.lastY)*.005;
+    pitch=Math.max(-1.45,Math.min(1.45,pitch));
+    look.lastX=t.clientX;look.lastY=t.clientY;
+  }
+},{passive:false});
+addEventListener("touchend",e=>{
+  for(const t of e.changedTouches)if(t.identifier===look.id)look.active=false;
+});
+
+document.getElementById("start").onclick=()=>{
+  started=true;document.getElementById("menu").style.display="none";
+};
+
+function scare(){
+  const f=document.getElementById("flash");f.style.opacity=.8;
+  setTimeout(()=>f.style.opacity=0,100);
+}
+function collect(){
+  for(let i=crystals.length-1;i>=0;i--){
+    if(crystals[i].position.distanceTo(camera.position)<1.5){
+      scene.remove(crystals[i]);crystals.splice(i,1);collected++;
+      document.getElementById("count").textContent=collected;
+    }
+  }
+}
+function finish(text,title){
+  dead=true;started=false;document.getElementById("menu").style.display="flex";
+  document.getElementById("box").innerHTML=`<h1>${title}</h1><p>${text}</p><button class="start" onclick="location.reload()">PELAÄ UUDELLEEN</button>`;
+}
+
+const clock=new THREE.Clock();let pulse=0,cool=0;
+function animate(){
+  requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);
+  if(started&&!dead){
+    const speed=joy.y<-.25?5:3.2;
+    const fx=joy.x, fz=joy.y;
+    const sin=Math.sin(yaw),cos=Math.cos(yaw);
+    camera.position.x+=(fx*cos+fz*sin)*speed*dt;
+    camera.position.z+=(-fx*sin+fz*cos)*speed*dt;
+    camera.position.x=THREE.MathUtils.clamp(camera.position.x,-11,11);
+    camera.position.z=THREE.MathUtils.clamp(camera.position.z,-11,11);
+    camera.position.y=2.15;
+    camera.rotation.order="YXZ";camera.rotation.y=yaw;camera.rotation.x=pitch;
+    updateLight();collect();
+
+    const target=new THREE.Vector3(camera.position.x,.1,camera.position.z);
+    const sp=collected===0?.22:collected===1?.48:.72;
+    monster.lookAt(camera.position.x,1.2,camera.position.z);
+    monster.position.lerp(target,dt*sp);
+
+    const dist=monster.position.distanceTo(camera.position);
+    cool-=dt;pulse+=dt;
+    if(dist<5&&pulse>1){pulse=0;if(cool<=0){scare();cool=1.2}}
+    if(dist<1.15)finish("Hirviö sai sinut kiinni.","SE LÖYSI SINUT");
+    if(collected===3&&camera.position.distanceTo(portalLight.position)<2.5)
+      finish("Löysit kaikki kristallit ja pääsit portaalin kautta pakoon!","PAKENIT!");
+
+    portal.rotation.y+=dt*.5;
+    portalLight.intensity=4.5+Math.sin(performance.now()*.006)*1.5;
+    crystals.forEach((c,i)=>{c.rotation.y+=dt;c.position.y=1.8+Math.sin(performance.now()*.003+i)*.15});
+  }
+  renderer.render(scene,camera);
+}
+addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+animate();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
+}
+</script>
+</body>
+</html>
